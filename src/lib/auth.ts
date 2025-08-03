@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../types/enums';
 import { NextRequest } from 'next/server';
 
 export interface JWTPayload {

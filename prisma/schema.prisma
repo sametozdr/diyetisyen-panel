@@ -18,8 +18,11 @@ model User {
   email        String   @unique
   passwordHash String
   
-  // Profil bilgileri - hepsi tek yerde
-  profile Json // {firstName, lastName, phone, role, permissions, clinicInfo}
+  // Role - fast queries için ayrı field  
+  role         String   @default("DIETITIAN")
+  
+  // Profil bilgileri - diğer detaylar için
+  profile Json // {firstName, lastName, phone, permissions, clinicInfo}
   
   // Güvenlik
   security Json // {loginAttempts, lastLogin, isActive, emailVerified}

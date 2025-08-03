@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { prisma } from '../../../../lib/prisma'
-import { PrismaClient, UserRole } from '@prisma/client'
+import { PrismaClient } from '@prisma/client'
+import { UserRole } from '../../../../types/enums'
 import { authService } from '../../../../lib/auth'
 import { fixDatabaseUrl } from '../../../../lib/db-utils'
 import { handleApiError, createApiResponse } from '../../../../lib/error-handler'
@@ -13,12 +13,12 @@ import { InputSanitizer, nameSchema, emailSchema, passwordSchema } from '../../.
  * Bu endpoint sadece sistemde hiç admin yoksa çalışır
  */
 export async function POST(request: NextRequest) {
-  let prisma: PrismaClient | null = null
+  let prismaClient: PrismaClient | null = null
   
   try {
     // Create Prisma client with fixed URL
     const databaseUrl = fixDatabaseUrl(process.env.DATABASE_URL)
-    prisma = new PrismaClient({
+    prismaClient = new PrismaClient({
       datasources: {
         db: {
           url: databaseUrl
@@ -26,12 +26,15 @@ export async function POST(request: NextRequest) {
       }
     })
 
-    // Mevcut admin var mı kontrol et
-    const existingAdmins = await prisma.user.count({
-      where: {
-        role: UserRole.ADMIN
-      }
+    // Mevcut admin var mı kontrol et - profile.role üzerinden
+    const allUsers = await prismaClient.user.findMany({
+      select: { profile: true }
     })
+    
+    const existingAdmins = allUsers.filter(user => {
+      const profile = user.profile as any
+      return profile?.role === UserRole.ADMIN
+    }).length
 
     if (existingAdmins > 0) {
       return createApiResponse({
@@ -69,7 +72,7 @@ export async function POST(request: NextRequest) {
     const sanitizedEmail = InputSanitizer.normalizeEmail(email)
 
     // Email zaten kullanılıyor mu?
-    const existingUser = await prisma.user.findUnique({
+    const existingUser = await prismaClient.user.findUnique({
       where: { email: sanitizedEmail }
     })
 
@@ -84,42 +87,24 @@ export async function POST(request: NextRequest) {
     const passwordHash = await authService.hashPassword(password)
 
     // Admin kullanıcısını oluştur
-    const adminUser = await prisma.user.create({
+    const adminUser = await prismaClient.user.create({
       data: {
         email: sanitizedEmail,
         passwordHash,
-        role: UserRole.ADMIN,
-        isActive: true,
-        emailVerified: true,
-        emailVerifiedAt: new Date()
-      }
-    })
-
-    // Diyetisyen profili oluştur
-    await prisma.dietitianProfile.create({
-      data: {
-        userId: adminUser.id,
-        firstName: sanitizedFirstName,
-        lastName: sanitizedLastName,
-        licenseNumber: `ADMIN-${Date.now()}`, // Geçici license number
-        specializations: ['Genel Beslenme', 'Kilo Yönetimi']
-      }
-    })
-
-    // KVKK onayı oluştur
-    await prisma.kvkkConsent.create({
-      data: {
-        userId: adminUser.id,
-        status: 'APPROVED',
-        consentDate: new Date(),
-        ipAddress: request.headers.get('x-forwarded-for') || 
-                   request.headers.get('x-real-ip') || 
-                   'unknown',
-        userAgent: request.headers.get('user-agent') || 'unknown',
-        dataProcessing: true,
-        marketing: false,
-        analytics: false,
-        thirdParty: false
+        profile: {
+          firstName: firstName,
+          lastName: lastName,
+          phone: '',
+          role: UserRole.ADMIN,
+          permissions: ['ALL']
+        },
+        security: {
+          loginAttempts: 0,
+          lastLogin: null,
+          isActive: true,
+          emailVerified: true,
+          emailVerifiedAt: new Date()
+        }
       }
     })
 
@@ -131,7 +116,7 @@ export async function POST(request: NextRequest) {
       data: {
         adminId: adminUser.id,
         email: adminUser.email,
-        role: adminUser.role
+        role: (adminUser.profile as any).role
       }
     })
 
@@ -139,8 +124,8 @@ export async function POST(request: NextRequest) {
     console.error('❌ İlk admin oluşturma hatası:', error)
     return handleApiError(error)
   } finally {
-    if (prisma) {
-      await prisma.$disconnect()
+    if (prismaClient) {
+      await prismaClient.$disconnect()
     }
   }
 }
@@ -149,11 +134,11 @@ export async function POST(request: NextRequest) {
  * Sistem durumu kontrolü
  */
 export async function GET() {
-  let prisma: PrismaClient | null = null
+  let prismaClient: PrismaClient | null = null
   
   try {
     const databaseUrl = fixDatabaseUrl(process.env.DATABASE_URL)
-    prisma = new PrismaClient({
+    prismaClient = new PrismaClient({
       datasources: {
         db: {
           url: databaseUrl
@@ -161,11 +146,17 @@ export async function GET() {
       }
     })
 
-    const adminCount = await prisma.user.count({
-      where: { role: UserRole.ADMIN }
+    // Admin sayısını profile.role üzerinden hesapla
+    const allUsersForCount = await prismaClient.user.findMany({
+      select: { profile: true }
     })
+    
+    const adminCount = allUsersForCount.filter(user => {
+      const profile = user.profile as any
+      return profile?.role === UserRole.ADMIN
+    }).length
 
-    const userCount = await prisma.user.count()
+    const userCount = await prismaClient.user.count()
 
     return createApiResponse({
       success: true,
@@ -180,8 +171,8 @@ export async function GET() {
   } catch (error) {
     return handleApiError(error)
   } finally {
-    if (prisma) {
-      await prisma.$disconnect()
+    if (prismaClient) {
+      await prismaClient.$disconnect()
     }
   }
 } 

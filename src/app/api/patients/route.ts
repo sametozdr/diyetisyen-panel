@@ -6,6 +6,7 @@ import { fixDatabaseUrl } from '@/lib/db-utils';
 import { authService } from '@/lib/auth';
 import { patientRegistrationSchema } from '@/lib/validation';
 import { rateLimiter } from '@/lib/rate-limiter';
+import { UserRole } from '@/types/enums';
 
 // Temporary password will be provided from admin panel
 
@@ -16,7 +17,11 @@ export async function POST(request: NextRequest) {
   try {
     // Rate limiting kontrolü
     const clientIP = request.ip || 'unknown';
-    const rateLimit = await rateLimiter.checkLimit(clientIP, 10, 60000); // 10 request/minute
+    const rateLimit = rateLimiter.check(request, {
+      windowMs: 60000, // 1 dakika
+      maxRequests: 10, // 10 request/minute
+      message: 'Çok fazla istek gönderdiniz'
+    });
     
     if (!rateLimit.allowed) {
       return createApiResponse({
@@ -36,7 +41,7 @@ export async function POST(request: NextRequest) {
     }
     
     // Role kontrolü
-    if (!authService.hasPermission(auth.user!.role, 'DIETITIAN')) {
+    if (!authService.hasPermission(auth.user!.role, UserRole.DIETITIAN)) {
       return createApiResponse({
         success: false,
         error: 'Yetki yetersiz'
@@ -274,7 +279,7 @@ export async function GET(request: NextRequest) {
     }
     
     // Role kontrolü
-    if (!authService.hasPermission(auth.user!.role, 'DIETITIAN')) {
+    if (!authService.hasPermission(auth.user!.role, UserRole.DIETITIAN)) {
       return createApiResponse({
         success: false,
         error: 'Yetki yetersiz'

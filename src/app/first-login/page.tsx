@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Eye, EyeOff, Shield, CheckCircle, AlertCircle, Heart } from 'lucide-react'
@@ -39,7 +39,7 @@ function LogoComponent({ className, size = 'large' }: { className?: string, size
   )
 }
 
-export default function FirstLoginPage() {
+function FirstLoginContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const email = searchParams.get('email') || ''
@@ -412,7 +412,7 @@ export default function FirstLoginPage() {
                   <li>• Veri taşınabilirliği hakkı</li>
                 </ul>
                 <p className="text-xs text-blue-700 mt-2">
-                  Detaylı bilgi için <Link href="/privacy-policy" className="underline">Gizlilik Politikamızı</Link> inceleyebilirsiniz.
+                  Detaylı bilgi için <Link href="#" className="underline">Gizlilik Politikamızı</Link> inceleyebilirsiniz.
                 </p>
               </div>
 
@@ -445,12 +445,20 @@ export default function FirstLoginPage() {
         <div className="text-center mt-6">
           <p className="text-sm text-gray-600">
             Sorun mu yaşıyorsunuz?{' '}
-            <Link href="/contact" className="text-pink-600 hover:text-pink-700 font-medium">
+            <Link href="#" className="text-pink-600 hover:text-pink-700 font-medium">
               İletişime geçin
             </Link>
           </p>
         </div>
       </div>
     </div>
+  )
+}
+
+export default function FirstLoginPage() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <FirstLoginContent />
+    </Suspense>
   )
 } 

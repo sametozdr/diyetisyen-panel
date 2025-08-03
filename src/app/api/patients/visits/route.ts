@@ -1,211 +1,347 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { PrismaClient } from '@prisma/client'
-import { auditService } from '@/lib/audit'
+import { NextRequest } from 'next/server';
+import { PrismaClient } from '@prisma/client';
+import { createApiResponse, handleApiError } from '@/lib/error-handler';
+import { fixDatabaseUrl } from '@/lib/db-utils';
+import { authService } from '@/lib/auth';
+import { UserRole } from '@/types/enums';
 
-const prisma = new PrismaClient()
-
+// CREATE new visit - YENİ JSON SCHEMA ile
 export async function POST(request: NextRequest) {
+  let prismaClient: PrismaClient | null = null;
+  
   try {
-    const data = await request.json()
-    const { 
-      patientId, 
-      visitData,
-      measurements 
-    } = data
-
-    // Input validation
-    if (!patientId) {
-      return NextResponse.json(
-        { success: false, error: 'Patient ID is required' },
-        { status: 400 }
-      )
+    // Authentication kontrolü
+    const auth = await authService.authenticateRequest(request);
+    if (!auth.isAuthenticated) {
+      return createApiResponse({
+        success: false,
+        error: 'Oturum geçersiz'
+      }, 401);
     }
 
-    // Verify patient exists
-    const patient = await prisma.patient.findUnique({
+    // Role kontrolü - sadece ADMIN ve DIETITIAN visit oluşturabilir
+    if (!authService.hasPermission(auth.user!.role, UserRole.DIETITIAN)) {
+      return createApiResponse({
+        success: false,
+        error: 'Bu işlem için yetkiniz yok'
+      }, 403);
+    }
+
+    const body = await request.json();
+    const { patientId, visitData, measurements } = body;
+
+    if (!patientId) {
+      return createApiResponse({
+        success: false,
+        error: 'Patient ID gerekli'
+      }, 400);
+    }
+
+    const databaseUrl = fixDatabaseUrl(process.env.DATABASE_URL);
+    prismaClient = new PrismaClient({
+      datasources: {
+        db: { url: databaseUrl }
+      }
+    });
+
+    // Patient kontrolü
+    const patient = await prismaClient.patient.findUnique({
       where: { id: patientId }
-    })
+    });
 
     if (!patient) {
-      return NextResponse.json(
-        { success: false, error: 'Patient not found' },
-        { status: 404 }
-      )
+      return createApiResponse({
+        success: false,
+        error: 'Hasta bulunamadı'
+      }, 404);
     }
 
-    const dietitianId = 'current-dietitian-id' // TODO: Get from auth context
+    const dietitianId = auth.user!.userId;
     
-    // Create a new visit for this session
-    const visit = await prisma.patientVisit.create({
+    // Yeni JSON-based schema'ya uygun visit oluştur
+    const visit = await prismaClient.visit.create({
       data: {
         patientId,
         dietitianId,
-        visitType: visitData?.visitType || 'routine',
-        duration: visitData?.duration ? parseInt(visitData.duration) : null,
-        clinicalNotes: visitData?.clinicalNotes || null,
-        patientComplaint: visitData?.patientComplaint || null,
-        generalAssessment: visitData?.generalAssessment || null,
-        recommendations: visitData?.recommendations || null,
-        nextSteps: visitData?.nextSteps || null,
-        nextAppointmentDate: visitData?.nextAppointmentDate ? new Date(visitData.nextAppointmentDate) : null,
-        patientMotivation: visitData?.patientMotivation ? parseInt(visitData.patientMotivation) : null,
-        complianceLevel: visitData?.complianceLevel ? parseInt(visitData.complianceLevel) : null,
-        overallProgress: visitData?.overallProgress || null,
-        // Hangi verilerin girildiğini işaretle
-        hasAnthropometric: !!measurements?.anthropometric,
-        hasBiochemical: !!measurements?.biochemical,
-        hasNutritional: !!measurements?.nutritional,
-        hasClinical: !!measurements?.clinical,
-        hasMonitoring: !!measurements?.monitoring,
+        visitInfo: {
+          type: visitData?.visitType || 'routine',
+          duration: visitData?.duration ? parseInt(visitData.duration) : null,
+          complaint: visitData?.complaint || null,
+          assessment: visitData?.assessment || null,
+          motivation: visitData?.motivation || null,
+          compliance: visitData?.compliance || null,
+          progress: visitData?.progress || null
+        },
+        measurements: {
+          anthropometric: measurements?.anthropometric || {},
+          tanita: measurements?.tanita || {},
+          biochemical: measurements?.biochemical || {},
+          nutrition: measurements?.nutrition || {},
+          activity: measurements?.activity || {},
+          custom: measurements?.custom || {}
+        },
+        notes: {
+          recommendations: visitData?.recommendations || null,
+          nextSteps: visitData?.nextSteps || null,
+          clinicalNotes: visitData?.clinicalNotes || null,
+          nextAppointment: visitData?.nextAppointment || null
+        },
+        dataFlags: {
+          hasAnthropometric: !!(measurements?.anthropometric && Object.keys(measurements.anthropometric).length > 0),
+          hasTanita: !!(measurements?.tanita && Object.keys(measurements.tanita).length > 0),
+          hasBiochemical: !!(measurements?.biochemical && Object.keys(measurements.biochemical).length > 0),
+          hasNutrition: !!(measurements?.nutrition && Object.keys(measurements.nutrition).length > 0),
+          hasActivity: !!(measurements?.activity && Object.keys(measurements.activity).length > 0)
+        }
       }
-    })
+    });
 
-    const results = []
-    const visitId = visit.id
-
-    // Save measurements if provided
-    if (measurements?.anthropometric) {
-      const anthData = measurements.anthropometric
-      const anthropometricRecord = await prisma.anthropometricMeasurement.create({
-        data: {
-          patientId,
-          dietitianId,
-          visitId,
-          height: anthData.height ? parseFloat(anthData.height) : null,
-          weight: anthData.weight ? parseFloat(anthData.weight) : null,
-          bmi: anthData.height && anthData.weight ? 
-            parseFloat(anthData.weight) / Math.pow(parseFloat(anthData.height) / 100, 2) : null,
-          waistCircumference: anthData.waistCircumference ? parseFloat(anthData.waistCircumference) : null,
-          hipCircumference: anthData.hipCircumference ? parseFloat(anthData.hipCircumference) : null,
-          waistHipRatio: anthData.waistCircumference && anthData.hipCircumference ?
-            parseFloat(anthData.waistCircumference) / parseFloat(anthData.hipCircumference) : null,
-          bodyFatPercentage: anthData.bodyFatPercentage ? parseFloat(anthData.bodyFatPercentage) : null,
-          muscleMass: anthData.muscleMass ? parseFloat(anthData.muscleMass) : null,
-          boneDensity: anthData.boneDensity ? parseFloat(anthData.boneDensity) : null,
-          metabolicAge: anthData.metabolicAge ? parseInt(anthData.metabolicAge) : null,
-          basalMetabolism: anthData.basalMetabolism ? parseInt(anthData.basalMetabolism) : null,
-          bodyWaterPercentage: anthData.bodyWaterPercentage ? parseFloat(anthData.bodyWaterPercentage) : null,
-          visceralFatLevel: anthData.visceralFatLevel ? parseInt(anthData.visceralFatLevel) : null,
-          notes: anthData.notes || null,
-        }
-      })
-      
-      // Update visit with measurement ID
-      await prisma.patientVisit.update({
-        where: { id: visitId },
-        data: { anthropometricMeasurementId: anthropometricRecord.id }
-      })
-      
-      results.push({ type: 'anthropometric', id: anthropometricRecord.id })
-    }
-
-    // Save other measurements similarly...
-    if (measurements?.biochemical) {
-      const bioData = measurements.biochemical
-      const biochemicalRecord = await prisma.biochemicalParameter.create({
-        data: {
-          patientId,
-          dietitianId,
-          visitId,
-          albumin: bioData.albumin ? parseFloat(bioData.albumin) : null,
-          vitaminD: bioData.vitaminD ? parseFloat(bioData.vitaminD) : null,
-          vitaminB12: bioData.vitaminB12 ? parseFloat(bioData.vitaminB12) : null,
-          iron: bioData.iron ? parseFloat(bioData.iron) : null,
-          ferritin: bioData.ferritin ? parseFloat(bioData.ferritin) : null,
-          glucose: bioData.glucose ? parseFloat(bioData.glucose) : null,
-          hba1c: bioData.hba1c ? parseFloat(bioData.hba1c) : null,
-          cholesterolTotal: bioData.cholesterolTotal ? parseFloat(bioData.cholesterolTotal) : null,
-          testDate: bioData.testDate ? new Date(bioData.testDate) : new Date(),
-          laboratoryName: bioData.laboratoryName || null,
-          notes: bioData.notes || null,
-        }
-      })
-      
-      await prisma.patientVisit.update({
-        where: { id: visitId },
-        data: { biochemicalParameterId: biochemicalRecord.id }
-      })
-      
-      results.push({ type: 'biochemical', id: biochemicalRecord.id })
-    }
-
-    // Log the action
-    await auditService.log({
-      action: 'CREATE',
-      resource: 'patient_visit',
-      resourceId: visitId,
-      userId: dietitianId,
-      ipAddress: request.headers.get('x-forwarded-for') || 'unknown',
-      userAgent: request.headers.get('user-agent') || '',
-      success: true
-    })
-
-    return NextResponse.json({
+    return createApiResponse({
       success: true,
-      message: 'Patient visit and measurements saved successfully',
+      message: 'Ziyaret başarıyla kaydedildi',
       data: {
         visitId: visit.id,
         visitDate: visit.visitDate,
-        measurements: results
+        patientId: visit.patientId,
+        dietitianId: visit.dietitianId
       }
-    })
+    });
 
   } catch (error) {
-    console.error('Error saving patient visit:', error)
-
-    await auditService.log({
-      action: 'CREATE',
-      resource: 'patient_visit',
-      resourceId: null,
-      userId: 'current-user-id',
-      ipAddress: request.headers.get('x-forwarded-for') || 'unknown',
-      userAgent: request.headers.get('user-agent') || '',
-      success: false,
-      errorMessage: error instanceof Error ? error.message : 'Unknown error'
-    })
-
-    return NextResponse.json(
-      { success: false, error: 'Internal server error' },
-      { status: 500 }
-    )
+    console.error('Visit creation error:', error);
+    return handleApiError(error);
   } finally {
-    await prisma.$disconnect()
+    if (prismaClient) {
+      await prismaClient.$disconnect();
+    }
   }
 }
 
 // GET patient visits
 export async function GET(request: NextRequest) {
+  let prismaClient: PrismaClient | null = null;
+  
   try {
-    const url = new URL(request.url)
-    const patientId = url.searchParams.get('patientId')
-
-    if (!patientId) {
-      return NextResponse.json(
-        { success: false, error: 'Patient ID is required' },
-        { status: 400 }
-      )
+    // Authentication kontrolü
+    const auth = await authService.authenticateRequest(request);
+    if (!auth.isAuthenticated) {
+      return createApiResponse({
+        success: false,
+        error: 'Oturum geçersiz'
+      }, 401);
     }
 
-    const visits = await prisma.patientVisit.findMany({
+    const url = new URL(request.url);
+    const patientId = url.searchParams.get('patientId');
+    const limit = parseInt(url.searchParams.get('limit') || '10');
+    const offset = parseInt(url.searchParams.get('offset') || '0');
+
+    if (!patientId) {
+      return createApiResponse({
+        success: false,
+        error: 'Patient ID gerekli'
+      }, 400);
+    }
+
+    const databaseUrl = fixDatabaseUrl(process.env.DATABASE_URL);
+    prismaClient = new PrismaClient({
+      datasources: {
+        db: { url: databaseUrl }
+      }
+    });
+
+    // Hasta ziyaretlerini getir
+    const visits = await prismaClient.visit.findMany({
       where: { patientId },
       orderBy: { visitDate: 'desc' },
-      include: {
-        // İlişkili ölçümleri de getir - TODO: Implement relations
-      }
-    })
+      take: limit,
+      skip: offset
+    });
 
-    return NextResponse.json({
+    // Toplam sayı
+    const totalCount = await prismaClient.visit.count({
+      where: { patientId }
+    });
+
+    return createApiResponse({
       success: true,
-      data: visits
-    })
+      data: {
+        visits,
+        pagination: {
+          total: totalCount,
+          limit,
+          offset,
+          hasMore: (offset + limit) < totalCount
+        }
+      }
+    });
 
   } catch (error) {
-    console.error('Error fetching patient visits:', error)
-    return NextResponse.json(
-      { success: false, error: 'Internal server error' },
-      { status: 500 }
-    )
+    console.error('Visit fetch error:', error);
+    return handleApiError(error);
   } finally {
-    await prisma.$disconnect()
+    if (prismaClient) {
+      await prismaClient.$disconnect();
+    }
+  }
+}
+
+// UPDATE visit
+export async function PUT(request: NextRequest) {
+  let prismaClient: PrismaClient | null = null;
+  
+  try {
+    // Authentication kontrolü
+    const auth = await authService.authenticateRequest(request);
+    if (!auth.isAuthenticated) {
+      return createApiResponse({
+        success: false,
+        error: 'Oturum geçersiz'
+      }, 401);
+    }
+
+    const body = await request.json();
+    const { visitId, visitData, measurements } = body;
+
+    if (!visitId) {
+      return createApiResponse({
+        success: false,
+        error: 'Visit ID gerekli'
+      }, 400);
+    }
+
+    const databaseUrl = fixDatabaseUrl(process.env.DATABASE_URL);
+    prismaClient = new PrismaClient({
+      datasources: {
+        db: { url: databaseUrl }
+      }
+    });
+
+    // Mevcut visit'i kontrol et
+    const existingVisit = await prismaClient.visit.findUnique({
+      where: { id: visitId }
+    });
+
+    if (!existingVisit) {
+      return createApiResponse({
+        success: false,
+        error: 'Ziyaret bulunamadı'
+      }, 404);
+    }
+
+    // Sadece visit sahibi güncelleyebilir
+    if (existingVisit.dietitianId !== auth.user!.userId && auth.user!.role !== UserRole.ADMIN) {
+      return createApiResponse({
+        success: false,
+        error: 'Bu ziyareti güncelleme yetkiniz yok'
+      }, 403);
+    }
+
+    // Visit güncelle
+    const updatedVisit = await prismaClient.visit.update({
+      where: { id: visitId },
+      data: {
+        visitInfo: visitData ? {
+          ...(existingVisit.visitInfo as any),
+          ...visitData
+        } : existingVisit.visitInfo,
+        measurements: measurements ? {
+          ...(existingVisit.measurements as any),
+          ...measurements
+        } : existingVisit.measurements,
+        dataFlags: {
+          hasAnthropometric: !!(measurements?.anthropometric && Object.keys(measurements.anthropometric).length > 0),
+          hasTanita: !!(measurements?.tanita && Object.keys(measurements.tanita).length > 0),
+          hasBiochemical: !!(measurements?.biochemical && Object.keys(measurements.biochemical).length > 0),
+          hasNutrition: !!(measurements?.nutrition && Object.keys(measurements.nutrition).length > 0),
+          hasActivity: !!(measurements?.activity && Object.keys(measurements.activity).length > 0)
+        }
+      }
+    });
+
+    return createApiResponse({
+      success: true,
+      message: 'Ziyaret başarıyla güncellendi',
+      data: updatedVisit
+    });
+
+  } catch (error) {
+    console.error('Visit update error:', error);
+    return handleApiError(error);
+  } finally {
+    if (prismaClient) {
+      await prismaClient.$disconnect();
+    }
+  }
+}
+
+// DELETE visit
+export async function DELETE(request: NextRequest) {
+  let prismaClient: PrismaClient | null = null;
+  
+  try {
+    // Authentication kontrolü
+    const auth = await authService.authenticateRequest(request);
+    if (!auth.isAuthenticated) {
+      return createApiResponse({
+        success: false,
+        error: 'Oturum geçersiz'
+      }, 401);
+    }
+
+    // Sadece ADMIN visit silebilir
+    if (auth.user!.role !== UserRole.ADMIN) {
+      return createApiResponse({
+        success: false,
+        error: 'Bu işlem için yetkiniz yok'
+      }, 403);
+    }
+
+    const url = new URL(request.url);
+    const visitId = url.searchParams.get('visitId');
+
+    if (!visitId) {
+      return createApiResponse({
+        success: false,
+        error: 'Visit ID gerekli'
+      }, 400);
+    }
+
+    const databaseUrl = fixDatabaseUrl(process.env.DATABASE_URL);
+    prismaClient = new PrismaClient({
+      datasources: {
+        db: { url: databaseUrl }
+      }
+    });
+
+    // Visit'in varlığını kontrol et
+    const existingVisit = await prismaClient.visit.findUnique({
+      where: { id: visitId }
+    });
+
+    if (!existingVisit) {
+      return createApiResponse({
+        success: false,
+        error: 'Ziyaret bulunamadı'
+      }, 404);
+    }
+
+    // Visit'i sil
+    await prismaClient.visit.delete({
+      where: { id: visitId }
+    });
+
+    return createApiResponse({
+      success: true,
+      message: 'Ziyaret başarıyla silindi'
+    });
+
+  } catch (error) {
+    console.error('Visit delete error:', error);
+    return handleApiError(error);
+  } finally {
+    if (prismaClient) {
+      await prismaClient.$disconnect();
+    }
   }
 } 
