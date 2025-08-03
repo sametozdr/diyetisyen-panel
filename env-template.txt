@@ -1,0 +1,83 @@
+# ============================================
+# DIYETISYEN PANEL - ENVIRONMENT VARIABLES
+# ============================================
+# Bu dosyayı .env.local olarak kopyalayın
+# ÖNEMLİ: Gerçek değerleri ASLA git'e commit etmeyin!
+
+# ============================================
+# DATABASE & CORE SETUP
+# ============================================
+DATABASE_URL="mongodb+srv://username:password@cluster.mongodb.net/diyetisyen-panel?retryWrites=true&w=majority"
+NODE_ENV="development"
+
+# ============================================
+# JWT SECURITY - KRİTİK GÜVENLİK
+# ============================================
+# ZORUNLU: 64+ karakter rastgele string kullanın
+# Üretim için: openssl rand -hex 64 komutu ile oluşturun
+JWT_SECRET="değiştir-production-da-64-karakter-rastgele-string-kullan"
+JWT_REFRESH_SECRET="başka-64-karakter-rastgele-string-refresh-için"
+
+# ============================================
+# ENCRYPTION - KVKV UYGUNLUK
+# ============================================
+# AES-256 şifreleme anahtarı (32 byte = 64 hex karakter)
+# Üretim için: openssl rand -hex 32
+ENCRYPTION_KEY="değiştir-production-da-32-byte-hex-anahtar-kullan"
+
+# ============================================
+# SECURITY & RATE LIMITING
+# ============================================
+# Rate limiting ayarları
+RATE_LIMIT_WINDOW_MS=900000  # 15 dakika (ms)
+RATE_LIMIT_MAX_REQUESTS=5    # Maksimum deneme sayısı
+API_RATE_LIMIT_RPM=100       # API çağrıları/dakika
+
+# ============================================
+# SESSION & COOKIE SECURITY
+# ============================================
+SESSION_SECRET="session-için-başka-güçlü-anahtar-64-karakter"
+COOKIE_DOMAIN="localhost"    # Production: "yourdomain.com"
+SECURE_COOKIES=false         # Production: true (HTTPS için)
+
+# ============================================
+# CORS & DOMAIN SECURITY
+# ============================================
+ALLOWED_ORIGINS="http://localhost:3000,http://localhost:3001"
+# Production: "https://yourdomain.com,https://www.yourdomain.com"
+
+# ============================================
+# MONITORING & LOGGING
+# ============================================
+LOG_LEVEL="info"            # error, warn, info, debug
+ENABLE_AUDIT_LOG=true       # KVKV için audit log
+SENTRY_DSN=""              # Error tracking (opsiyonel)
+
+# ============================================
+# EMAIL & NOTIFICATIONS
+# ============================================
+SMTP_HOST="smtp.gmail.com"
+SMTP_PORT=587
+SMTP_USER="your-email@gmail.com"
+SMTP_PASS="your-app-password"
+FROM_EMAIL="noreply@yourdomain.com"
+
+# ============================================
+# FILE UPLOAD SECURITY
+# ============================================
+MAX_FILE_SIZE=5242880       # 5MB (bytes)
+ALLOWED_FILE_TYPES="image/jpeg,image/png,image/webp,application/pdf"
+UPLOAD_DIR="./public/uploads"
+
+# ============================================
+# BACKUP & MAINTENANCE
+# ============================================
+BACKUP_ENABLED=true
+BACKUP_SCHEDULE="0 2 * * *" # Her gece 02:00
+BACKUP_RETENTION_DAYS=30
+
+# ============================================
+# DEVELOPMENT ONLY
+# ============================================
+DEBUG_MODE=false
+SKIP_RATE_LIMITING=false    # Sadece development için true yapın 

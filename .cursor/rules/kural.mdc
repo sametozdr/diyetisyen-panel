@@ -1,0 +1,131 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+Teknoloji Stack
+
+Frontend: React.js + Vite + Tailwind CSS
+Backend: Express.js (Node.js)
+Veritabanı: MongoDB
+API: RESTful API
+Kimlik Doğrulama: JWT (JSON Web Token)
+Hosting: Vercel/Netlify (frontend), Render/Heroku (backend)
+
+GÜVENLİK KURALLARI - ZORUNLU
+1. Kimlik Doğrulama ve Yetkilendirme
+
+JWT token'ları için güçlü secret key kullan (minimum 256 bit)
+Token süre sınırı: Access token 15 dk, Refresh token 7 gün
+Rate limiting: Login denemesi için 5 dk içinde maksimum 5 deneme
+Brute force saldırılarına karşı hesap geçici kilitleme (15 dk)
+
+2. Şifre Politikaları
+
+Minimum 8 karakter, büyük/küçük harf, rakam ve özel karakter zorunlu
+bcrypt ile hash'leme (minimum 12 rounds)
+Şifre geçmişi tutma (son 5 şifreyi tekrar kullanmayı engelle)
+Güçlü şifre önerileri göster
+Şifre sıfırlama linki maksimum 1 saat geçerli
+
+3. XSS ve CSRF Koruması
+
+Tüm kullanıcı inputlarını sanitize et (DOMPurify kullan)
+Content Security Policy (CSP) headers ekle
+CSRF token'ları kullan
+HTML encoding tüm outputlarda zorunlu
+Reflected XSS için input validation katı uygula
+
+4. SQL Injection ve NoSQL Injection Koruması
+
+MongoDB için joi/yup ile input validation
+Parameterized queries kullan
+Input sanitization tüm endpoints için zorunlu
+MongoDB operator injection'a karşı koruma ($where, $regex dikkat)
+
+5. KVKK ve Veri Koruma
+
+Açık rıza formu zorunlu (checkbox ile onay)
+Veri işleme izni ayrıntılı açıklama
+Kişisel veri silme hakkı fonksiyonu
+Veri taşınabilirlik (export) özelliği
+Veri erişim logu tutma
+Anonimleştirme seçenekleri
+
+6. API Güvenliği
+
+Rate limiting: Genel API için 100 req/dk per IP
+API key rotation sistemi
+Request/Response encryption (HTTPS zorunlu)
+API versioning ve deprecated endpoints uyarıları
+CORS politikası sadece izinli domainler
+Request size limiting (max 10MB)
+
+7. Veri Şifreleme
+
+Hassas veriler için AES-256 encryption
+Database level encryption (MongoDB Atlas encryption)
+File upload'ları virus tarama ile kontrol
+Dosya tipi kısıtlaması (sadece resim, PDF, DOC)
+Maksimum dosya boyutu 5MB
+
+8. Monitoring ve Logging
+
+Tüm kritik işlemler için audit log
+Failed login attempts logging
+System health monitoring
+Error tracking (Sentry benzeri)
+Performance monitoring
+Suspicious activity detection
+
+9. Backup ve Recovery
+
+Günlük otomatik backup
+Point-in-time recovery seçeneği
+Backup encryption zorunlu
+Disaster recovery planı
+Data retention policy (7 yıl)
+
+10. Network Security
+
+HTTPS zorunlu (HTTP redirect)
+HSTS headers
+Secure cookies (httpOnly, secure flags)
+IP whitelist seçeneği yöneticiler için
+DDoS protection
+
+ÖZEL GEREKSINIMLER
+Kullanıcı Rolleri
+
+Super Admin: Sistem yönetimi
+Diyetisyen: Danışan yönetimi, plan oluşturma
+Danışan: Kendi verilerini görme, plan takibi
+
+Compliance Gereksinimleri
+
+KVKV uyumluluğu zorunlu
+ISO 27001 best practices
+GDPR compliance (EU kullanıcıları için)
+Health data privacy standards
+Audit trail her kritik işlem için
+
+Performance Gereksinimleri
+
+Page load time < 3 saniye
+API response time < 500ms
+Database query optimization
+Image optimization otomatik
+CDN kullanımı static assets için
+Caching strategy (Redis recommended)
+
+ZORUNLU TESTLER
+
+Security penetration testing
+Load testing (minimum 1000 concurrent users)
+Data backup/restore testing
+KVKK compliance testing
+Cross-browser compatibility testing
+Mobile responsiveness testing
+
+
+Bu kuralları takip ederek güvenli, ölçeklenebilir ve compliant bir diyetisyen ERP sistemi oluştur.

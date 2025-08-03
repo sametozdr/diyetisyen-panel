@@ -1,0 +1,144 @@
+// UZUN VADELİ, ÖLÇEKLENEBİLİR VE BASİT SCHEMA
+// MongoDB Document-First Design
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// =====================================================
+// 1. USERS - Tüm kullanıcılar (Admin, Diyetisyen)
+// =====================================================
+model User {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  email        String   @unique
+  passwordHash String
+  
+  // Profil bilgileri - hepsi tek yerde
+  profile Json // {firstName, lastName, phone, role, permissions, clinicInfo}
+  
+  // Güvenlik
+  security Json // {loginAttempts, lastLogin, isActive, emailVerified}
+  
+  // KVKK ve izinler
+  consent Json? // {status, permissions, consentDate, version}
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("users")
+}
+
+// =====================================================
+// 2. PATIENTS - Danışanlar (Tam bağımsız)
+// =====================================================
+model Patient {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  email        String   @unique
+  passwordHash String
+  
+  // Kişisel bilgiler - hepsi tek JSON'da
+  personal Json // {firstName, lastName, phone, dateOfBirth, gender}
+  
+  // Sağlık profili - genişletilebilir
+  healthProfile Json // {allergies, conditions, medications, initialWeight, targetWeight, height}
+  
+  // Mevcut durum - sürekli güncellenen
+  currentStatus Json // {weight, bmi, lastVisit, isActive, adherenceRate, motivation}
+  
+  // Atanmış diyetisyen
+  dietitianId String? @db.ObjectId
+  
+  // Güvenlik ve KVKK
+  security Json // {loginAttempts, lastLogin, isActive, emailVerified}
+  consent  Json? // {status, permissions, consentDate, version}
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("patients")
+}
+
+// =====================================================
+// 3. VISITS - Tüm ziyaret verileri (Ana veri deposu)
+// =====================================================
+model Visit {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  patientId   String   @db.ObjectId
+  dietitianId String   @db.ObjectId
+  visitDate   DateTime @default(now())
+  
+  // Ziyaret bilgileri
+  visitInfo Json // {type, duration, complaint, assessment, motivation, compliance, progress}
+  
+  // TÜM ÖLÇÜM VERİLERİ - Sınırsız genişletilebilir
+  measurements Json // {
+  //   anthropometric: {height, weight, bmi, waist, hip, neck, arm, ...},
+  //   tanita: {bodyFat, muscleMass, boneMass, bodyWater, bmr, visceralFat, ...},
+  //   biochemical: {glucose, hba1c, cholesterol, vitamins, minerals, ...},
+  //   nutrition: {calories, protein, carbs, fat, fiber, water, meals, ...},
+  //   activity: {exercise, steps, sleep, stress, ...},
+  //   custom: {} // Gelecekte yeni veri türleri için
+  // }
+  
+  // Notlar ve öneriler
+  notes Json // {recommendations, nextSteps, clinicalNotes, nextAppointment}
+  
+  // Hangi veri türlerinin olduğunu işaretle (hızlı filtreleme için)
+  dataFlags Json // {hasAnthropometric, hasTanita, hasBiochemical, hasNutrition, hasActivity}
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // INDEX'ler - Performans için kritik
+  @@index([patientId, visitDate])
+  @@index([dietitianId, visitDate])
+  @@index([visitDate])
+  
+  @@map("visits")
+}
+
+// =====================================================
+// 4. SYSTEM_LOGS - Audit ve sistem takibi
+// =====================================================
+model SystemLog {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String?  @db.ObjectId
+  action    String   // 'CREATE_VISIT', 'UPDATE_PATIENT', 'LOGIN', etc.
+  entity    String   // 'patient', 'visit', 'user'
+  entityId  String?  @db.ObjectId
+  
+  // Tüm detaylar tek JSON'da
+  details Json // {oldData, newData, changes, metadata}
+  
+  // Güvenlik bilgileri
+  security Json // {ipAddress, userAgent, location}
+  
+  timestamp DateTime @default(now())
+  
+  @@index([userId, timestamp])
+  @@index([action, timestamp])
+  @@index([entity, entityId, timestamp])
+  
+  @@map("system_logs")
+}
+
+// =====================================================
+// 5. SETTINGS - Sistem ayarları (İsteğe bağlı)
+// =====================================================
+model Setting {
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  key      String @unique
+  value    Json
+  category String // 'system', 'user', 'clinic'
+  
+  updatedBy String  @db.ObjectId
+  updatedAt DateTime @updatedAt
+  
+  @@index([category, key])
+  @@map("settings")
+} 
