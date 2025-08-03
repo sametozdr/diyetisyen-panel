@@ -132,3 +132,4 @@ Bu proje MIT lisansı altında lisanslanmıştır.
 
 **⚠️ Önemli**: Bu sistem hassas sağlık verileri içerdiğinden, production ortamında mutlaka güvenlik en iyi uygulamalarını takip edin ve professional güvenlik denetimi yaptırın. "# diyetisyen-panel" 
 "# diyetisyen-panel" 
+"# diyetisyen-panel" 
